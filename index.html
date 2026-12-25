@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BenchShift • Student lab rota</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4f0;color:#172741;font:16px/1.45 system-ui,sans-serif}main{width:min(1170px,95%);margin:auto}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}header{padding:20px 0;border-bottom:1px solid #cfced1}strong{font-size:23px;letter-spacing:-1px}strong i{font-style:normal;color:#fff;background:#394ad2;padding:3px 9px;border-radius:10px}h1{font-size:clamp(28px,4vw,46px);letter-spacing:-1.7px;line-height:1.1;margin:28px 0 10px}p{margin:8px 0 18px}button,input,select{color:inherit;font:inherit;border:1px solid #ccd0dd;border-radius:9px;background:white;padding:9px 13px}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{border-color:#354de3}button:focus-visible,input:focus-visible{outline:3px solid #f4a13d}button.primary{background:#394ad2;color:white;border-color:#394ad2}section,aside{border-radius:20px;padding:22px;background:white;border:1px solid #dedfe6;min-width:0}article{display:grid;grid-template-columns:1.75fr 1fr;gap:16px;margin:20px 0}small,summary{font:bold 12px/1.5 monospace;letter-spacing:1px;text-transform:uppercase}small{color:#4757bd}h2{font-size:21px;margin:4px 0 14px}table{width:100%;border-spacing:5px;table-layout:fixed;margin:15px -4px}th{font-size:13px}th:first-child{width:20%}td,th{padding:0}input{width:100%;font-weight:600;padding:9px 5px;font-size:15px}td button{width:100%;height:54px;background:#f1f2f5;border:1px solid transparent;color:#8d94a3;font-size:19px;padding:0}td button.free{background:#dbf4eb;color:#147258}td button.pick{background:#394ad2;color:white}td button.suggest{border:2px dashed #cc6d19;background:#fff3dc;color:#9b4610}.legend{font-size:14px;margin:14px 0}.legend b{color:#394ad2}.legend span{color:#137456}.foot{border-top:1px solid #e1e5ed;padding-top:14px;font-size:14px}.tip{background:#f1f3ff;padding:14px;border-radius:12px;margin-top:16px}.tip.warn{background:#fff0d9;color:#7d390d}aside{background:#192841;color:white}aside small{color:#adc1ff}aside .row{padding:10px 0;border-bottom:1px solid #374760}aside .row b{overflow-wrap:anywhere}em{font-style:normal;font-size:13px;color:#ffd388}.meters{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0}.meters span{font-size:14px;padding:6px 10px;border-radius:8px;background:#304363;overflow-wrap:anywhere}#status{font-size:14px;color:#c1ffdf}details{padding:14px 0}summary{cursor:pointer}footer{color:#59667d;font-size:14px;padding-bottom:24px}select{font-size:14px}
+@media(max-width:870px){article{grid-template-columns:1fr}section,aside{padding:12px}table{border-spacing:3px;margin:10px 0}th{font-size:11px}td button{height:41px}input{font-size:12px}button{padding:8px}header{padding:12px 0}.legend{font-size:12px}}
+@media print{nav,header button,aside button,footer{display:none}*{print-color-adjust:exact}article{display:block}aside{margin-top:15px}}
+aside button{color:#172741}
+</style>
+<main>
+<header><strong><i>↱</i> BenchShift</strong><nav><button onclick="scenario(0)">Reset demo</button><button onclick="scenario(1)">Try a shortage</button><button onclick="scenario(2)">Blank rota</button></nav></header>
+<h1>Who can cover the lab?</h1>
+<p>Six one-hour checks. Four classmates. Mark availability, then lock a baseline to see what changes when plans fall through.</p>
+<article><section>
+<div class="row"><small>01 / Weekly availability</small><label>Limit <select id="cap" onchange="render()"><option value="1">1 per person</option><option value="2" selected>2 per person</option><option value="3">3 per person</option></select></label></div>
+<div id="board"></div>
+<div class="legend">– Busy　<span>✓ Available</span>　<b>● Assigned</b>　+ Ask first</div>
+<div class="foot row"><button class="primary" id="pin" onclick="lock()">Lock baseline</button><button onclick="undo()" id="undo">Undo last edit</button></div>
+<div id="note" aria-live="polite"></div>
+</section><aside><small>02 / Proposed rota</small><div id="out" aria-live="polite"></div>
+<nav><button onclick="download()">↓ CSV</button><button onclick="window.print()">Print</button><button onclick="copyPlan()">Copy rota</button></nav><div id="status" role="status"></div></aside></article>
+<footer><b>Local only.</b> Use nicknames. Reloading clears the plan. Times use your campus clock. A lock records a comparison point, not a fixed assignment.
+<details><summary>How does the solver decide?</summary>It tries every feasible assignment, including vacancies. It first minimizes vacancies, then the sum of squared workloads, then changes from the locked rota. Ties follow the displayed order. For shortages it checks every subset of shifts against the combined capacity of people available for any shift in that subset. A dashed cell is one possible repair that would improve coverage if confirmed. The model assumes equal effort and interchangeable qualifications.</details></footer></main>
+<script src="solver.js"></script>
+<script>
+const $=id=>document.getElementById(id),slots=['Mon 09','Mon 16','Wed 09','Wed 16','Fri 09','Fri 16']
+let names,grid,base,result,stack,lines
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+function scenario(k){
+ names=k===2?['A','B','C','D']:['Mina','Kai','Jo','Sam']
+ grid=(k===1?['111000','000110','000101','000011']:k===2?Array(4).fill('000000'):['111000','101100','010011','000111']).map(s=>[...s].map(Number))
+ $('cap').value=2;base=null;stack=[];render()
+}
+function toggle(i,t){stack.push([i,t]);grid[i][t]^=1;render();$('c'+i+t).focus({preventScroll:true})}
+function undo(){if(stack.length){let [i,t]=stack.pop();grid[i][t]^=1;render()}}
+function lock(){base=result.path.slice();stack=[];render()}
+function rename(i,v){names[i]=v.trim()||'Student '+(i+1);render()}
+function render(){
+ const cap=+$('cap').value,r=result=plan(grid,base,cap),pretty=names.map(esc)
+ let hint='',ask=''
+ if(r.gaps){
+  const {jobs,who}=r.proof
+  hint='<b>Why '+r.gaps+' open?</b> '+jobs.map(t=>slots[t]).join(', ')+'. '+jobs.length+' checks compete for '+who.length*cap+' places. '+(who.length?'Only '+who.map(i=>pretty[i]).join(', ')+' can cover any of these checks.':'No one is available for these checks.')
+  outer:for(const t of jobs)for(let i=0;i<4;i++)if(!grid[i][t]&&!who.includes(i)){
+   grid[i][t]=1;const test=plan(grid,base,cap);grid[i][t]=0
+   if(test.gaps<r.gaps){ask='c'+i+t;hint+='<br><b>Ask '+pretty[i]+' about '+slots[t]+'.</b> If confirmed, tap + to cover one more check.';break outer}
+  }
+  if(!ask)hint+='<br>Adding one availability alone cannot help. Review the limit or add capacity.'
+ }else hint=base?'<b>'+r.changes+' of 6 assignments changed.</b> The solver keeps the most original assignments possible after coverage and fairness.':'<b>Ready to test a cancellation?</b> Lock the baseline, then tap a blue dot to mark that student busy.'
+ $('board').innerHTML='<table><thead><tr><th>Student</th>'+slots.map(s=>'<th>'+s.replace(' ','<br>')+':00</th>').join('')+'</tr></thead><tbody>'+grid.map((row,i)=>'<tr><th><input aria-label="Student '+(i+1)+'" maxlength="16" value="'+pretty[i]+'" onchange="rename('+i+',this.value)"></th>'+row.map((v,t)=>{
+ const id='c'+i+t,assigned=r.path[t]===i
+ return '<td><button id="'+id+'" aria-label="'+pretty[i]+' '+slots[t]+' '+(assigned?'assigned':v?'available':'busy')+'" aria-pressed="'+!!v+'" class="'+(assigned?'pick':v?'free':id===ask?'suggest':'')+'" onclick="toggle('+i+','+t+')">'+(assigned?'●':v?'✓':id===ask?'+':'–')+'</button></td>'
+ }).join('')+'</tr>').join('')+'</tbody></table>'
+ $('pin').textContent=base?'Replace baseline':'Lock baseline';$('undo').disabled=!stack.length
+ $('note').innerHTML='<div class="tip '+(r.gaps?'warn':'')+'">'+hint+'</div>'
+ lines=r.path.map((i,t)=>[slots[t]+':00',names[i]||'OPEN',base&&base[t]!==i?(names[base[t]]||'OPEN'):''])
+ $('out').innerHTML='<h2>'+(6-r.gaps)+' / 6 covered</h2>'+lines.map(([s,n,p])=>'<div class="row"><span>'+s+'</span><b>'+(p?'<em>'+esc(p)+' → </em>':'')+esc(n)+'</b></div>').join('')+'<div class="meters">'+pretty.map((n,i)=>'<span>'+n+' · '+r.load[i]+'</span>').join('')+'</div>'
+ $('status').textContent=''
+}
+function download(){
+ const csv=[['Time','Assigned','Changed from'],...lines].map(row=>row.map(s=>'"'+(/^[=+@-]/.test(s)?"'":'')+s.replaceAll('"','""')+'"').join(',')).join('\r\n')
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));a.download='BenchShift.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+async function copyPlan(){const s=lines.map(([t,n,p])=>t+' '+n+(p?' (was '+p+')':'')).join('\n');try{await navigator.clipboard.writeText(s);$('status').textContent='Rota copied'}catch{$('status').textContent=s}}
+scenario(0)
+</script></html>
